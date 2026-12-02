@@ -232,11 +232,13 @@ def solve_scf_hf(model, n_target, *, Sigma_init=None, SzH_init=0.0, seed_shifts=
         SzH = (1.0 - mixing) * SzH + mixing * SzH_new
 
     n_flavs = np.array([get_flavor_density_from_bands(b, mu, T, pref, conv) for b in bands])
+    delta_n = conv * pref * sum(np.sum((r[0, 0] - r[1, 1]).real) for r in rhos)   # n_top - n_bottom [cm^-2]
+
     if verbose:
         print(f"---> {'Converged' if converged else 'NOT converged'} after {len(history)} iterations.")
 
     return {
-        "n_flavs": n_flavs, "mu": mu, "Sigma": Sigma_new, "SzH": SzH_new,
+        "n_flavs": n_flavs, "delta_n": delta_n, "mu": mu, "Sigma": Sigma_new, "SzH": SzH_new,
         "energy": hf_energy(model, rhos, Sigma_new, SzH_new),
         "converged": converged, "n_iter": len(history), "history": np.array(history),
     }
