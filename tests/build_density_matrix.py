@@ -90,7 +90,7 @@ for e in energies_sort:
 # ======================================================
 #               BUILD DENSITY MATRIX
 # ======================================================
-print("\nBuilding the matrix density...")
+print("\nBuilding the density matrix...")
 # ------------------ Occupation Funcion ------------------
 mu = np.asarray(mu_flavs)[:, None, None, None]            # (4, 1, 1, 1)
 E = np.array([[b0, b1] for b0, b1 in bands])         # (4, 2, Ny, Nx)
