@@ -77,42 +77,46 @@ class McCannCarts:
 
         return h0_total
 
-    def get_energy(self, px, py):
+    def get_energy(self, px, py, h0=None, Delta=None, X=None):
         """
         Calculate the energy bands of the system analytically.
+        h0, Delta, X override the bare terms (scalars or k-mesh arrays).
         Returns (E_plus, E_minus)
         """
-        h0_total = self.get_h0_at_k(px, py)
-        X = self.X_at_k(px, py)
+        h0 = self.get_h0_at_k(px, py) if h0 is None else h0
+        Delta = self.Delta if Delta is None else Delta
+        X = self.X_at_k(px, py) if X is None else X
+
         epsilon = np.sqrt(self.Delta ** 2 + np.abs(X) ** 2)
 
-        return h0_total + epsilon, h0_total - epsilon
+        return h0 + epsilon, h0 - epsilon
 
-    def get_eigenstate_components(self, px, py, band_idx):
+    def get_eigenstate_components(self, px, py, band_idx, Delta=None, X=None):
         """
         Calculate the components of the eigenstate for a given band.
+        Delta, X override the bare terms (scalars or k-mesh arrays).
         Returns (psi_x, psi_y)
         """
-        X = self.X_at_k(px, py)
-        epsilon = np.sqrt(self.Delta ** 2 + np.abs(X) ** 2)
+        Delta = self.Delta if Delta is None else Delta
+        X = self.X_at_k(px, py) if X is None else X
+        epsilon = np.sqrt(Delta ** 2 + np.abs(X) ** 2)
+        pos = Delta >= 0                    # elementwise: Delta may depend on k
 
-        if self.Delta >= 0:
-            if band_idx == 0:
-                psi_x, psi_y = self.Delta + epsilon, np.conj(X)
-            else:
-                psi_x, psi_y = -X, self.Delta + epsilon
+        if band_idx == 0:
+            psi_x = np.where(pos, Delta + epsilon, -X)
+            psi_y = np.where(pos, np.conj(X), Delta - epsilon)
         else:
-            if band_idx == 0:
-                psi_x, psi_y = -X, self.Delta - epsilon
-            else:
-                psi_x, psi_y = self.Delta - epsilon, np.conj(X)
+            psi_x = np.where(pos, -X, Delta - epsilon)
+            psi_y = np.where(pos, Delta + epsilon, np.conj(X))
 
-        # Normalize
+        # Band touching (Delta = X = 0): any orthonormal pair is valid
         norm = np.sqrt(np.abs(psi_x)**2 + np.abs(psi_y)**2)
-        psi_x /= norm
-        psi_y /= norm
+        zero = norm == 0
+        psi_x = np.where(zero, 1.0 - band_idx, psi_x)
+        psi_y = np.where(zero, float(band_idx), psi_y)
+        norm = np.where(zero, 1.0, norm)
 
-        return psi_x, psi_y
+        return psi_x / norm, psi_y / norm
 
     def derivate_h0_at_k(self, px, py, axis):
         if self.gamma4 == 0:

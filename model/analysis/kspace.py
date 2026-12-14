@@ -19,15 +19,18 @@ __all__ = [
 ]
 
 
-def get_kmesh(k_lim, n_pts):
+def get_kmesh(k_lim, n_pts, centered=False):
     """
-    Generate a square mesh in k-space in cartesian coordinates.
-    """
-    kx_vals = np.linspace(-k_lim, k_lim, n_pts)
-    ky_vals = np.linspace(-k_lim, k_lim, n_pts)
-    KX, KY = np.meshgrid(kx_vals, ky_vals)
+    Generate a square mesh in k-space in cartesian coordinates. Optional, cell-centered.
 
-    return KX, KY
+    Returns KX, KY.
+    """
+    if centered:
+        dk = 2 * k_lim / n_pts
+        k = -k_lim + dk * (np.arange(n_pts) + 0.5)
+    else:
+        k = np.linspace(-k_lim, k_lim, n_pts)
+    return np.meshgrid(k, k)
 
 
 def fermi_distrib(E, mu, T):

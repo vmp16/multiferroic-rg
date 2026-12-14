@@ -31,3 +31,4 @@ from .phases       import *
 from .pockets      import *
 from .hf           import *
 from .hf_scf       import *
+from .hf_scf_eig   import *

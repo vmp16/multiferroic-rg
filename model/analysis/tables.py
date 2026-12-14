@@ -226,7 +226,7 @@ def build_tables_histogram(
  
     return mu_table, n_table, e_table
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 def table_cache_key(D, config, KX, mu_min, mu_max, n_table_pts):
     """

@@ -27,8 +27,6 @@ Functions
 build_hf_model
 random_seed_shifts
 solve_scf_hf
-hf_energy
-pauli_components
 """
 
 import numpy as np
@@ -44,14 +42,13 @@ from .hf import (
     build_coulomb_kernels_fft,
     get_fock_self_energy_fft,
     get_hartree_sigma_z,
+    hf_energy,
 )
 
 __all__ = [
     "build_hf_model",
     "random_seed_shifts",
     "solve_scf_hf",
-    "hf_energy",
-    "pauli_components",
 ]
 
 

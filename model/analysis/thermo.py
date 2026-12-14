@@ -14,6 +14,8 @@ get_bands_from_arrays
 density_matrix_from_arrays
 get_density_matrix
 get_fermi_pockets
+density_matrix_from_eig
+get_common_mu
 """
 
 import numpy as np
@@ -34,6 +36,8 @@ __all__ = [
     "density_matrix_from_arrays",
     "get_density_matrix",
     "get_fermi_pockets",
+    "density_matrix_from_eig",
+    "get_common_mu"
 ]
 
 
@@ -454,3 +458,69 @@ def get_fermi_pockets(bands, mu, KX, KY, dk, unit_cell_to_cm2,
         p["frac"] = p["area"] / total_area if total_area > 0 else np.nan
 
     return pockets, label_map, total_area
+
+
+
+def density_matrix_from_eig(systems, KX, KY, mu, T, h0=None, Delta=None, X=None):
+    """
+    Density matrix from the analytic eigenstates, nothing subtracted:
+        rho^f_ij(k) = sum_b f(E^f_b(k) - mu_f) psi_bi psi_bj*
+    f = flavor, b = band (0 = upper, 1 = lower), (i, j) = (A1, BN).
+
+    Parameters
+    ----------
+    systems : list of McCannCarts, one per flavor
+    KX, KY  : ndarray (Ny, Nx)
+    mu      : float (common) or array (n_flavors,) [eV]
+    T       : float, kB*T [eV]
+    h0, Delta, X : None (bare model) or arrays (n_flavors, Ny, Nx) of the effective Hamiltonian
+
+    Returns
+    -------
+    rho : ndarray (n_flavors, 2, 2, Ny, Nx)
+    """
+    E, psi = [], []
+    for f, syst in enumerate(systems):
+        kw = {}
+        if Delta is not None:
+            kw["Delta"] = Delta[f]
+        if X is not None:
+            kw["X"] = X[f]
+        kw_E = dict(kw) if h0 is None else dict(kw, h0=h0[f])
+
+        E.append(syst.get_energy(KX, KY, **kw_E))
+        psi.append([syst.get_eigenstate_components(KX, KY, b, **kw) for b in (0, 1)])
+
+    E = np.array(E)                                     # (f, b, ky, kx)
+    psi = np.array(psi)                                 # (f, b, i, ky, kx)
+
+    mu = np.asarray(mu, dtype=float).reshape(-1, 1, 1, 1)
+    n_n = fermi_distrib(E, mu, T)
+
+    return np.einsum('fbkl, fbikl, fbjkl -> fijkl', n_n, psi, psi.conj())
+
+
+def get_common_mu(bands, n_target, T, prefactor, unit_cell_to_cm2):
+    """
+    Common chemical potential [eV] giving the TOTAL density n_target [cm^-2] at temperature T.
+    The T = 0 value follows from counting states; it is then corrected with a root finder
+    that only evaluates the states within 40 T of it.
+
+    bands : list of (E+, E-) per flavor, or array (n_flavors, 2, Ny, Nx)
+    """
+    E = np.asarray(bands).ravel()                        # all flavors and bands
+    N_states = E.size // 2 + n_target / (prefactor * unit_cell_to_cm2)
+    k = int(round(N_states))
+    if not 0 < k < E.size:
+        raise ValueError(f"n_target = {n_target:.3e} cm^-2 cannot be reached on this mesh.")
+
+    # Levels on both sides of the T = 0 Fermi level (far apart if it falls in a gap)
+    e_lo, e_hi = np.partition(E, (k - 1, k))[[k - 1, k]]
+    # If T=0, we stop here and return mu=(e_lo+e_hi)/2
+    # at T=4K, small error that we correct with the root finder below
+
+    window = E[(E > e_lo - 40 * T) & (E < e_hi + 40 * T)]
+    n_below = np.count_nonzero(E <= e_lo - 40 * T)
+
+    return brentq(lambda mu: n_below + fermi_distrib(window, mu, T).sum() - N_states,
+                  e_lo - 30 * T, e_hi + 30 * T, xtol=1e-10)
