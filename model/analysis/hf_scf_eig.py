@@ -15,7 +15,7 @@ solve_scf_hf_eig
 import numpy as np
 
 from .kspace import build_systems_with_displacement
-from .thermo import density_matrix_from_eig, get_common_mu, get_flavor_density_from_bands
+from .thermo import density_matrix_from_eig, get_common_mu, find_global_mu, get_flavor_density_from_bands
 from .hf import (
     build_coulomb_kernels_fft,
     get_fock_self_energy_fft,
@@ -37,15 +37,15 @@ def build_hf_eig_model(D, KX, KY, config, kernels=None):
     kernels : (ks_fft, kd_fft, L) or None. They depend only on the mesh: pass them to reuse across D.
     """
     systems, _ = build_systems_with_displacement(D, config)
-    N = KX.shape[0]
+    N_SIDE = KX.shape[0]
     dk = KX[0, 1] - KX[0, 0]
 
     if kernels is None:
-        kernels = build_coulomb_kernels_fft(N, dk, config.e2_over_eps, config.d_layers)
+        kernels = build_coulomb_kernels_fft(N_SIDE, dk, config.e2_over_eps, config.d_layers)
 
     return {
         "D": D, "systems": systems, "KX": KX, "KY": KY,
-        "n_flavors": len(systems), "N": N, "dk": dk, "prefactor": dk**2 / (2 * np.pi) ** 2,
+        "n_flavors": len(systems), "N_SIDE": N_SIDE, "dk": dk, "prefactor": dk**2 / (2 * np.pi) ** 2,
         "h0": np.array([np.broadcast_to(s.get_h0_at_k(KX, KY), KX.shape) for s in systems], dtype=float),
         "X": np.array([s.X_at_k(KX, KY) for s in systems], dtype=complex),
         "Delta": np.array([s.Delta for s in systems], dtype=float),
@@ -83,18 +83,20 @@ def solve_scf_hf_eig(model, n_target, *, n_flavs_init=None,
     -------
     Same dict as solve_scf_hf, or None if the density cannot be bracketed.
     """
-    n_f, N = model["n_flavors"], model["N"]
+    # -------------- Extract Constant Params --------------
+    n_f, N_SIDE = model["n_flavors"], model["N_SIDE"]
     T, conv, pref = model["T_eff"], model["unit_cell_to_cm2"], model["prefactor"]
     ks_fft, kd_fft, L = model["kernels"]
     dk = model["dk"]
     systems, KX, KY = model["systems"], model["KX"], model["KY"]
 
     def self_energy(rho):
+        """Helper function to get put all self-energy terms together"""
         Sigma = np.array([get_fock_self_energy_fft(r, ks_fft, kd_fft, L, dk) for r in rho])
         SzH = get_hartree_sigma_z(rho, dk, model["e2_over_eps"], model["d_layers"])
         return Sigma, SzH
 
-    # --- initial self-energy ---
+    # -------------- Initial Self-Energy --------------
     if Sigma_init is not None:
         Sigma, SzH = np.array(Sigma_init, dtype=complex), float(SzH_init)
     else:
@@ -103,7 +105,8 @@ def solve_scf_hf_eig(model, n_target, *, n_flavs_init=None,
         if not np.isclose(np.sum(n_flavs_init), n_target):
             raise ValueError("n_flavs_init must sum to n_target")
 
-        N_k = N * N
+        # Get the per-flavor µ_alpha
+        N_k = N_SIDE ** 2
         n_half = N_k * pref * conv                  # half filling: one state per k [cm^-2]
         mu_init = np.empty(n_f)
         for f, s in enumerate(systems):
@@ -113,9 +116,10 @@ def solve_scf_hf_eig(model, n_target, *, n_flavs_init=None,
 
         Sigma, SzH = self_energy(density_matrix_from_eig(systems, KX, KY, mu_init, T))
 
+    # --------------- Start SCF Loop ---------------
     converged, history = False, []
     for it in range(max_iter):
-        # --- effective Hamiltonian ---
+        # ------ Effective Hamiltonian ------
         S0 = 0.5 * (Sigma[:, 0, 0] + Sigma[:, 1, 1]).real
         Sz = 0.5 * (Sigma[:, 0, 0] - Sigma[:, 1, 1]).real
         h0e = model["h0"] + S0
@@ -123,19 +127,19 @@ def solve_scf_hf_eig(model, n_target, *, n_flavs_init=None,
         Xe = model["X"] + Sigma[:, 0, 1]
         bands = [s.get_energy(KX, KY, h0=h0e[f], Delta=De[f], X=Xe[f]) for f, s in enumerate(systems)]
 
-        # --- common chemical potential fixing the total density ---
+        # ------ Get global µ ------
         try:
-            mu = get_common_mu(bands, n_target, T, pref, conv)
+            mu = find_global_mu(bands, n_target, T, pref, conv)
         except ValueError as exc:
             if verbose:
                 print(f"Iteration {it}: {exc}")
             return None
 
-        # --- density matrices, new self-energy ---
+        # ------ Density matrices, new ∑ ------
         rhos = density_matrix_from_eig(systems, KX, KY, mu, T, h0=h0e, Delta=De, X=Xe)
         Sigma_new, SzH_new = self_energy(rhos)
 
-        # --- residual (before mixing) and convergence ---
+        # ------ Residual & Convergence ------
         res = max(np.max(np.abs(Sigma_new - Sigma)), abs(SzH_new - SzH))
         history.append(res)
         if verbose:
@@ -147,10 +151,11 @@ def solve_scf_hf_eig(model, n_target, *, n_flavs_init=None,
             converged = True
             break
 
-        # --- linear mixing ---
+        # ------ Mixing ------
         Sigma = (1.0 - mixing) * Sigma + mixing * Sigma_new
         SzH = (1.0 - mixing) * SzH + mixing * SzH_new
 
+    # ----------- Update Flavor Densities -----------
     n_flavs = np.array([get_flavor_density_from_bands(b, mu, T, pref, conv) for b in bands])
     if verbose:
         print(f"---> {'Converged' if converged else 'NOT converged'} after {len(history)} iterations.")

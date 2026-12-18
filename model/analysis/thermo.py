@@ -16,6 +16,7 @@ get_density_matrix
 get_fermi_pockets
 density_matrix_from_eig
 get_common_mu
+find_global_mu
 """
 
 import numpy as np
@@ -37,7 +38,8 @@ __all__ = [
     "get_density_matrix",
     "get_fermi_pockets",
     "density_matrix_from_eig",
-    "get_common_mu"
+    "get_common_mu",
+    "find_global_mu"
 ]
 
 
@@ -503,12 +505,11 @@ def density_matrix_from_eig(systems, KX, KY, mu, T, h0=None, Delta=None, X=None)
 def get_common_mu(bands, n_target, T, prefactor, unit_cell_to_cm2):
     """
     Common chemical potential [eV] giving the TOTAL density n_target [cm^-2] at temperature T.
-    The T = 0 value follows from counting states; it is then corrected with a root finder
-    that only evaluates the states within 40 T of it.
+    The T = 0 value follows from counting states; it is then corrected with a root finder that only evaluates the states within 40 T of it.
 
     bands : list of (E+, E-) per flavor, or array (n_flavors, 2, Ny, Nx)
     """
-    E = np.asarray(bands).ravel()                        # all flavors and bands
+    E = np.asarray(bands).ravel()          # all flavors and bands
     N_states = E.size // 2 + n_target / (prefactor * unit_cell_to_cm2)
     k = int(round(N_states))
     if not 0 < k < E.size:
@@ -522,5 +523,24 @@ def get_common_mu(bands, n_target, T, prefactor, unit_cell_to_cm2):
     window = E[(E > e_lo - 40 * T) & (E < e_hi + 40 * T)]
     n_below = np.count_nonzero(E <= e_lo - 40 * T)
 
-    return brentq(lambda mu: n_below + fermi_distrib(window, mu, T).sum() - N_states,
-                  e_lo - 30 * T, e_hi + 30 * T, xtol=1e-10)
+    return brentq(
+        lambda mu: n_below + fermi_distrib(window, mu, T).sum() - N_states, e_lo - 30 * T, e_hi + 30 * T, xtol=1e-10
+    )
+
+def find_global_mu(bands, n_target, T, pref, unit_cell_to_cm2):
+    """
+    My version of a function giving the global, common Fermi level µ, using only the T = 0 approach of counting states.
+    The AI version above includes also a windowed root finder to be more accurate, but it doesn't affect the result, the difference is minimal.
+    """
+    E_all = np.asarray(bands).ravel()       # all flavors and bands
+    # N_pts = E_all.size // 2
+    # n_eff = n_target / unit_cell_to_cm2
+    # N_occ = N_pts + n_eff / pref
+    N_occ = round(E_all.size // 2 + n_target / (pref * unit_cell_to_cm2))
+
+    if not 0 < N_occ < E_all.size:
+        raise ValueError(f"n_target = {n_target:.3e} cm^-2 cannot be reached on this mesh.")
+
+    e_lo, e_hi = np.partition(E_all, (N_occ - 1, N_occ))[[N_occ - 1, N_occ]]
+    
+    return (e_lo + e_hi) / 2

@@ -28,17 +28,17 @@ GAMMA4 = -0.141     # Second-order hopping
 # Coulomb's Parameters
 k_e = 14.4                                  # gaussian e^2 [eV·Å]
 EPS_R = 10                                  # dielectric constant
-e2_over_eps = k_e / (EPS_R * a)             # eV·a;   in Gaussian units e^2 -> k_e
+e2_over_eps = k_e / (EPS_R * a)             # eV·a;  in Gaussian units e^2 -> k_e
 
 # Numerical Parameters
 N_PTS = 6000
 K_LIM = 0.2
 
 # Distribution function parameters
-T_real = 4
-kB = 8.617e-5
-T_eff = kB * T_real
-mu_eff = 0.0
+T_real = 2                      # K
+kB = 8.617e-5                   # eV / K
+T_eff = kB * T_real             # eV
+mu_eff = 0.0                    # eV
 
 # Spin-valley polarization parameters
 # Valley indices
